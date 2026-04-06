@@ -23,7 +23,7 @@ export const Landing = () => {
                 bring it to you
               </h1>
               <p className="text-lg text-[#5C534D] mb-8 leading-relaxed">
-                Your favorite campus food, delivered fast. Browse food courts, order with voice commands, and track your order in real-time.
+                Your favorite LPU campus food, delivered fast to your block. Browse food courts, order with voice commands, and track your order in real-time.
               </p>
               <div className="flex gap-4">
                 <Button

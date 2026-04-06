@@ -16,14 +16,22 @@ export const Checkout = () => {
   const { cart, total, clearCart } = useCart();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [block, setBlock] = useState('');
+  const [roomNumber, setRoomNumber] = useState('');
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const lpuBlocks = Array.from({ length: 60 }, (_, i) => `Block ${i + 1}`);
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (cart.length === 0) {
       toast.error('Your cart is empty');
+      return;
+    }
+
+    if (!block || !roomNumber) {
+      toast.error('Please select block and enter room number');
       return;
     }
 
@@ -36,6 +44,8 @@ export const Checkout = () => {
         quantity: item.quantity,
         price: item.price
       }));
+
+      const deliveryAddress = `${block}, Room ${roomNumber}, LPU Campus`;
 
       const { data } = await axios.post(
         `${API}/orders`,
@@ -90,17 +100,37 @@ export const Checkout = () => {
                 <h2 className="text-2xl font-bold text-[#2A2421] mb-6">Delivery Details</h2>
                 <form onSubmit={handlePlaceOrder} className="space-y-6">
                   <div className="space-y-2">
-                    <Label htmlFor="address" className="text-[#2A2421] font-semibold">
-                      Delivery Address *
+                    <Label htmlFor="block" className="text-[#2A2421] font-semibold">
+                      LPU Block *
                     </Label>
-                    <Textarea
-                      id="address"
-                      value={deliveryAddress}
-                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                    <select
+                      id="block"
+                      value={block}
+                      onChange={(e) => setBlock(e.target.value)}
                       required
-                      placeholder="Enter your delivery address"
-                      className="rounded-xl border-[#EBE4DD] focus:border-[#E25933] min-h-[100px]"
-                      data-testid="delivery-address-input"
+                      className="w-full rounded-xl border border-[#EBE4DD] px-4 py-3 focus:border-[#E25933] focus:outline-none"
+                      data-testid="block-select"
+                    >
+                      <option value="">Select Block</option>
+                      {lpuBlocks.map((b) => (
+                        <option key={b} value={b}>{b}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="room" className="text-[#2A2421] font-semibold">
+                      Room Number *
+                    </Label>
+                    <Input
+                      id="room"
+                      type="text"
+                      value={roomNumber}
+                      onChange={(e) => setRoomNumber(e.target.value)}
+                      required
+                      placeholder="Enter room number"
+                      className="rounded-xl border-[#EBE4DD] focus:border-[#E25933]"
+                      data-testid="room-number-input"
                     />
                   </div>
 
