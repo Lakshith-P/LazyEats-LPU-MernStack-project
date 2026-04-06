@@ -1,89 +1,545 @@
-from fastapi import FastAPI, APIRouter
 from dotenv import load_dotenv
+load_dotenv()
+
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from pydantic import BaseModel, Field, ConfigDict, EmailStr
+from typing import List, Optional
 import uuid
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
+import bcrypt
+import jwt
+from bson import ObjectId
+import secrets
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
 app = FastAPI()
-
-# Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+JWT_ALGORITHM = "HS256"
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
+def get_jwt_secret() -> str:
+    return os.environ["JWT_SECRET"]
+
+def hash_password(password: str) -> str:
+    salt = bcrypt.gensalt()
+    hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
+    return hashed.decode("utf-8")
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+
+def create_access_token(user_id: str, email: str) -> str:
+    payload = {"sub": user_id, "email": email, "exp": datetime.now(timezone.utc) + timedelta(minutes=15), "type": "access"}
+    return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
+
+def create_refresh_token(user_id: str) -> str:
+    payload = {"sub": user_id, "exp": datetime.now(timezone.utc) + timedelta(days=7), "type": "refresh"}
+    return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
+
+async def get_current_user(request: Request) -> dict:
+    token = request.cookies.get("access_token")
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(token, get_jwt_secret(), algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        user["id"] = str(user["_id"])
+        user.pop("_id", None)
+        user.pop("password_hash", None)
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str
+    name: str
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    role: str
+    subscription_plan: Optional[str] = None
+
+class FoodCourt(BaseModel):
+    id: str
+    name: str
+    description: str
+    image: str
+    is_open: bool
+
+class MenuItem(BaseModel):
+    id: str
+    food_court_id: str
+    food_court_name: str
+    name: str
+    description: str
+    category: str
+    price: float
+    image: str
+    is_available: bool
+    veg: bool
+
+class CartItem(BaseModel):
+    menu_item_id: str
+    quantity: int
+
+class OrderItem(BaseModel):
+    menu_item_id: str
+    menu_item_name: str
+    quantity: int
+    price: float
+
+class CreateOrderRequest(BaseModel):
+    items: List[OrderItem]
+    delivery_address: str
+    special_instructions: Optional[str] = None
+
+class Order(BaseModel):
+    id: str
+    user_id: str
+    user_name: str
+    items: List[OrderItem]
+    total_amount: float
+    delivery_address: str
+    special_instructions: Optional[str]
+    status: str
+    created_at: str
+    updated_at: str
+
+class SubscriptionPlan(BaseModel):
+    id: str
+    name: str
+    price: float
+    duration_days: int
+    benefits: List[str]
+
+class SubscribeRequest(BaseModel):
+    plan_id: str
+
+@api_router.post("/auth/register")
+async def register(request: RegisterRequest, response: Response):
+    email = request.email.lower()
+    existing = await db.users.find_one({"email": email})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
     
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class StatusCheckCreate(BaseModel):
-    client_name: str
-
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
-
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
+    hashed = hash_password(request.password)
+    user_doc = {
+        "email": email,
+        "password_hash": hashed,
+        "name": request.name,
+        "role": "user",
+        "subscription_plan": None,
+        "created_at": datetime.now(timezone.utc)
+    }
+    result = await db.users.insert_one(user_doc)
+    user_id = str(result.inserted_id)
     
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
+    access_token = create_access_token(user_id, email)
+    refresh_token = create_refresh_token(user_id)
     
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+    response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
+    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=False, samesite="lax", max_age=604800, path="/")
+    
+    return {"id": user_id, "email": email, "name": request.name, "role": "user", "subscription_plan": None}
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
+@api_router.post("/auth/login")
+async def login(request: LoginRequest, response: Response):
+    email = request.email.lower()
+    identifier = f"{email}"
     
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
+    attempt = await db.login_attempts.find_one({"identifier": identifier})
+    if attempt and attempt.get("failed_attempts", 0) >= 5:
+        lockout_time = attempt.get("lockout_until")
+        if lockout_time and datetime.now(timezone.utc) < lockout_time:
+            raise HTTPException(status_code=429, detail="Too many failed attempts. Try again later.")
     
-    return status_checks
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(request.password, user["password_hash"]):
+        await db.login_attempts.update_one(
+            {"identifier": identifier},
+            {"$inc": {"failed_attempts": 1}, "$set": {"lockout_until": datetime.now(timezone.utc) + timedelta(minutes=15)}},
+            upsert=True
+        )
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    await db.login_attempts.delete_one({"identifier": identifier})
+    
+    user_id = str(user["_id"])
+    access_token = create_access_token(user_id, email)
+    refresh_token = create_refresh_token(user_id)
+    
+    response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
+    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=False, samesite="lax", max_age=604800, path="/")
+    
+    return {
+        "id": user_id,
+        "email": user["email"],
+        "name": user["name"],
+        "role": user.get("role", "user"),
+        "subscription_plan": user.get("subscription_plan")
+    }
 
-# Include the router in the main app
+@api_router.post("/auth/logout")
+async def logout(response: Response, user: dict = Depends(get_current_user)):
+    response.delete_cookie(key="access_token", path="/")
+    response.delete_cookie(key="refresh_token", path="/")
+    return {"message": "Logged out successfully"}
+
+@api_router.get("/auth/me")
+async def get_me(user: dict = Depends(get_current_user)):
+    return user
+
+@api_router.post("/auth/refresh")
+async def refresh_token(request: Request, response: Response):
+    token = request.cookies.get("refresh_token")
+    if not token:
+        raise HTTPException(status_code=401, detail="No refresh token")
+    try:
+        payload = jwt.decode(token, get_jwt_secret(), algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "refresh":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        
+        user_id = str(user["_id"])
+        access_token = create_access_token(user_id, user["email"])
+        response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
+        return {"message": "Token refreshed"}
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Refresh token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+
+@api_router.post("/auth/forgot-password")
+async def forgot_password(request: ForgotPasswordRequest):
+    email = request.email.lower()
+    user = await db.users.find_one({"email": email})
+    if not user:
+        return {"message": "If email exists, reset link will be sent"}
+    
+    token = secrets.token_urlsafe(32)
+    await db.password_reset_tokens.insert_one({
+        "token": token,
+        "user_id": user["_id"],
+        "expires_at": datetime.now(timezone.utc) + timedelta(hours=1),
+        "used": False
+    })
+    
+    reset_link = f"http://localhost:3000/reset-password?token={token}"
+    print(f"Password reset link: {reset_link}")
+    
+    return {"message": "If email exists, reset link will be sent"}
+
+@api_router.post("/auth/reset-password")
+async def reset_password(request: ResetPasswordRequest):
+    token_doc = await db.password_reset_tokens.find_one({"token": request.token})
+    if not token_doc or token_doc.get("used") or datetime.now(timezone.utc) > token_doc["expires_at"]:
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+    
+    hashed = hash_password(request.new_password)
+    await db.users.update_one({"_id": token_doc["user_id"]}, {"$set": {"password_hash": hashed}})
+    await db.password_reset_tokens.update_one({"token": request.token}, {"$set": {"used": True}})
+    
+    return {"message": "Password reset successfully"}
+
+@api_router.get("/food-courts", response_model=List[FoodCourt])
+async def get_food_courts():
+    courts = await db.food_courts.find({}, {"_id": 0}).to_list(100)
+    return courts
+
+@api_router.get("/menu-items", response_model=List[MenuItem])
+async def get_menu_items(food_court_id: Optional[str] = None, category: Optional[str] = None, search: Optional[str] = None):
+    query = {}
+    if food_court_id:
+        query["food_court_id"] = food_court_id
+    if category:
+        query["category"] = category
+    if search:
+        query["name"] = {"$regex": search, "$options": "i"}
+    
+    items = await db.menu_items.find(query, {"_id": 0}).to_list(500)
+    return items
+
+@api_router.get("/categories")
+async def get_categories():
+    categories = await db.menu_items.distinct("category")
+    return {"categories": categories}
+
+@api_router.post("/orders", response_model=Order)
+async def create_order(request: CreateOrderRequest, user: dict = Depends(get_current_user)):
+    total = sum(item.price * item.quantity for item in request.items)
+    
+    order_id = str(uuid.uuid4())
+    order_doc = {
+        "id": order_id,
+        "user_id": user["id"],
+        "user_name": user["name"],
+        "items": [item.dict() for item in request.items],
+        "total_amount": total,
+        "delivery_address": request.delivery_address,
+        "special_instructions": request.special_instructions,
+        "status": "pending",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat()
+    }
+    
+    result = await db.orders.insert_one(order_doc)
+    order_doc.pop("_id", None)
+    
+    return order_doc
+
+@api_router.get("/orders", response_model=List[Order])
+async def get_orders(user: dict = Depends(get_current_user)):
+    query = {} if user["role"] == "admin" else {"user_id": user["id"]}
+    orders_cursor = db.orders.find(query).sort("created_at", -1)
+    orders = await orders_cursor.to_list(100)
+    
+    for order in orders:
+        if "_id" in order:
+            if "id" not in order:
+                order["id"] = str(order["_id"])
+            order.pop("_id", None)
+    
+    return orders
+
+@api_router.get("/orders/{order_id}", response_model=Order)
+async def get_order(order_id: str, user: dict = Depends(get_current_user)):
+    order = await db.orders.find_one({"id": order_id})
+    if not order:
+        try:
+            order = await db.orders.find_one({"_id": ObjectId(order_id)})
+        except:
+            pass
+    
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    
+    if user["role"] != "admin" and order["user_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    
+    if "_id" in order:
+        if "id" not in order:
+            order["id"] = str(order["_id"])
+        order.pop("_id", None)
+    
+    return order
+
+@api_router.patch("/orders/{order_id}/status")
+async def update_order_status(order_id: str, status: str, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
+    valid_statuses = ["pending", "preparing", "ready", "delivered", "cancelled"]
+    if status not in valid_statuses:
+        raise HTTPException(status_code=400, detail="Invalid status")
+    
+    result = await db.orders.update_one(
+        {"id": order_id},
+        {"$set": {"status": status, "updated_at": datetime.now(timezone.utc).isoformat()}}
+    )
+    
+    if result.modified_count == 0:
+        raise HTTPException(status_code=404, detail="Order not found")
+    
+    return {"message": "Order status updated"}
+
+@api_router.get("/recommendations", response_model=List[MenuItem])
+async def get_recommendations(user: dict = Depends(get_current_user)):
+    user_orders = await db.orders.find({"user_id": user["id"]}).to_list(100)
+    
+    item_frequency = {}
+    for order in user_orders:
+        for item in order.get("items", []):
+            item_id = item["menu_item_id"]
+            item_frequency[item_id] = item_frequency.get(item_id, 0) + 1
+    
+    if item_frequency:
+        sorted_items = sorted(item_frequency.items(), key=lambda x: x[1], reverse=True)
+        top_item_ids = [item[0] for item in sorted_items[:3]]
+        
+        recommendations = await db.menu_items.find({"id": {"$in": top_item_ids}}, {"_id": 0}).to_list(10)
+        if recommendations:
+            return recommendations
+    
+    popular = await db.menu_items.find({"is_available": True}, {"_id": 0}).limit(6).to_list(6)
+    return popular
+
+@api_router.get("/subscription-plans", response_model=List[SubscriptionPlan])
+async def get_subscription_plans():
+    plans = await db.subscription_plans.find({}, {"_id": 0}).to_list(10)
+    return plans
+
+@api_router.post("/subscribe")
+async def subscribe(request: SubscribeRequest, user: dict = Depends(get_current_user)):
+    plan = await db.subscription_plans.find_one({"id": request.plan_id})
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    
+    await db.users.update_one(
+        {"_id": ObjectId(user["id"])},
+        {"$set": {"subscription_plan": plan["name"], "subscription_expires_at": datetime.now(timezone.utc) + timedelta(days=plan["duration_days"])}}
+    )
+    
+    return {"message": f"Subscribed to {plan['name']} plan successfully"}
+
+@api_router.get("/admin/stats")
+async def get_admin_stats(user: dict = Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    
+    total_orders = await db.orders.count_documents({})
+    total_users = await db.users.count_documents({"role": "user"})
+    total_revenue = 0
+    
+    orders = await db.orders.find({}).to_list(1000)
+    for order in orders:
+        total_revenue += order.get("total_amount", 0)
+    
+    pending_orders = await db.orders.count_documents({"status": "pending"})
+    
+    return {
+        "total_orders": total_orders,
+        "total_users": total_users,
+        "total_revenue": total_revenue,
+        "pending_orders": pending_orders
+    }
+
 app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+async def seed_admin(db):
+    admin_email = os.environ.get("ADMIN_EMAIL", "admin@lazyeats.com")
+    admin_password = os.environ.get("ADMIN_PASSWORD", "admin123")
+    existing = await db.users.find_one({"email": admin_email})
+    if existing is None:
+        hashed = hash_password(admin_password)
+        await db.users.insert_one({
+            "email": admin_email,
+            "password_hash": hashed,
+            "name": "Admin",
+            "role": "admin",
+            "subscription_plan": None,
+            "created_at": datetime.now(timezone.utc)
+        })
+    elif not verify_password(admin_password, existing["password_hash"]):
+        await db.users.update_one({"email": admin_email}, {"$set": {"password_hash": hash_password(admin_password)}})
+
+async def seed_food_data():
+    courts_count = await db.food_courts.count_documents({})
+    if courts_count == 0:
+        food_courts = [
+            {"id": "fc1", "name": "Food Court 1", "description": "Main food court with variety of cuisines", "image": "https://static.prod-images.emergentagent.com/jobs/48283dd2-78bf-472d-bfdb-2aacf06157f5/images/b2f99f24cef324fd844abe47e818bd0512e316bc00bbffe3bdb29a1e17791573.png", "is_open": True},
+            {"id": "fc2", "name": "Food Court 2", "description": "Fast food and snacks corner", "image": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940", "is_open": True},
+            {"id": "fc3", "name": "Fast Food Corner", "description": "Quick bites and beverages", "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940", "is_open": True},
+            {"id": "fc4", "name": "Cafe Central", "description": "Coffee and light snacks", "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAxODF8MHwxfHNlYXJjaHwzfHxkZWxpY2lvdXMlMjBmYXN0JTIwZm9vZCUyMGJ1cmdlciUyMHBpenphfGVufDB8fHx8MTc3NTQ4OTkxMXww&ixlib=rb-4.1.0&q=85", "is_open": True}
+        ]
+        await db.food_courts.insert_many(food_courts)
+    
+    items_count = await db.menu_items.count_documents({})
+    if items_count == 0:
+        menu_items = [
+            {"id": "item1", "food_court_id": "fc1", "food_court_name": "Food Court 1", "name": "Paneer Tikka", "description": "Grilled paneer with spices", "category": "Indian", "price": 120.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": True},
+            {"id": "item2", "food_court_id": "fc1", "food_court_name": "Food Court 1", "name": "Chicken Biryani", "description": "Aromatic rice with chicken", "category": "Indian", "price": 180.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": False},
+            {"id": "item3", "food_court_id": "fc2", "food_court_name": "Food Court 2", "name": "Veg Burger", "description": "Crispy veg patty with fresh veggies", "category": "Burgers", "price": 80.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": True},
+            {"id": "item4", "food_court_id": "fc2", "food_court_name": "Food Court 2", "name": "Chicken Burger", "description": "Juicy chicken patty with cheese", "category": "Burgers", "price": 100.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": False},
+            {"id": "item5", "food_court_id": "fc3", "food_court_name": "Fast Food Corner", "name": "Margherita Pizza", "description": "Classic cheese pizza", "category": "Pizza", "price": 250.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": True},
+            {"id": "item6", "food_court_id": "fc3", "food_court_name": "Fast Food Corner", "name": "Pepperoni Pizza", "description": "Pizza with pepperoni", "category": "Pizza", "price": 300.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": False},
+            {"id": "item7", "food_court_id": "fc1", "food_court_name": "Food Court 1", "name": "Chole Bhature", "description": "Spicy chickpeas with fried bread", "category": "Indian", "price": 90.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": True},
+            {"id": "item8", "food_court_id": "fc4", "food_court_name": "Cafe Central", "name": "Cappuccino", "description": "Rich coffee with frothy milk", "category": "Beverages", "price": 60.0, "image": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg", "is_available": True, "veg": True},
+            {"id": "item9", "food_court_id": "fc4", "food_court_name": "Cafe Central", "name": "Cold Coffee", "description": "Chilled coffee shake", "category": "Beverages", "price": 70.0, "image": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg", "is_available": True, "veg": True},
+            {"id": "item10", "food_court_id": "fc2", "food_court_name": "Food Court 2", "name": "French Fries", "description": "Crispy golden fries", "category": "Snacks", "price": 50.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": True},
+            {"id": "item11", "food_court_id": "fc3", "food_court_name": "Fast Food Corner", "name": "Garlic Bread", "description": "Toasted bread with garlic butter", "category": "Snacks", "price": 70.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": True},
+            {"id": "item12", "food_court_id": "fc4", "food_court_name": "Cafe Central", "name": "Chocolate Brownie", "description": "Warm brownie with chocolate", "category": "Desserts", "price": 80.0, "image": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg", "is_available": True, "veg": True},
+            {"id": "item13", "food_court_id": "fc1", "food_court_name": "Food Court 1", "name": "Dal Makhani", "description": "Creamy black lentils", "category": "Indian", "price": 110.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": True},
+            {"id": "item14", "food_court_id": "fc2", "food_court_name": "Food Court 2", "name": "Chicken Wings", "description": "Spicy fried wings", "category": "Snacks", "price": 150.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": False},
+            {"id": "item15", "food_court_id": "fc3", "food_court_name": "Fast Food Corner", "name": "Pasta Alfredo", "description": "Creamy white sauce pasta", "category": "Italian", "price": 140.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": True}
+        ]
+        await db.menu_items.insert_many(menu_items)
+    
+    plans_count = await db.subscription_plans.count_documents({})
+    if plans_count == 0:
+        plans = [
+            {"id": "plan1", "name": "Weekly Pass", "price": 199.0, "duration_days": 7, "benefits": ["10% discount on all orders", "Free delivery", "Priority support"]},
+            {"id": "plan2", "name": "Monthly Pass", "price": 699.0, "duration_days": 30, "benefits": ["15% discount on all orders", "Free delivery", "Priority support", "Early access to new items"]},
+            {"id": "plan3", "name": "Semester Pass", "price": 2499.0, "duration_days": 120, "benefits": ["20% discount on all orders", "Free delivery", "Priority support", "Early access to new items", "Exclusive offers"]}
+        ]
+        await db.subscription_plans.insert_many(plans)
+
+@app.on_event("startup")
+async def startup():
+    await db.users.create_index("email", unique=True)
+    await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)
+    await db.login_attempts.create_index("identifier")
+    
+    await seed_admin(db)
+    await seed_food_data()
+    
+    credentials_content = """# Test Credentials for LazyEats
+
+## Admin Account
+- Email: admin@lazyeats.com
+- Password: admin123
+- Role: admin
+
+## Test User Account
+- Register a new user through the UI
+
+## API Endpoints
+- Auth: /api/auth/register, /api/auth/login, /api/auth/logout, /api/auth/me
+- Food: /api/food-courts, /api/menu-items, /api/categories
+- Orders: /api/orders (GET/POST), /api/orders/{id}
+- Admin: /api/orders/{id}/status, /api/admin/stats
+- Subscriptions: /api/subscription-plans, /api/subscribe
+- Recommendations: /api/recommendations
+"""
+    Path("/app/memory").mkdir(exist_ok=True)
+    Path("/app/memory/test_credentials.md").write_text(credentials_content)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
     client.close()
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
