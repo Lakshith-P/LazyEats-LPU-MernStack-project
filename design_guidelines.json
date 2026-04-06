@@ -1,0 +1,121 @@
+{
+  "project_name": "LazyEats LPU",
+  "design_philosophy": {
+    "theme": "Light",
+    "archetype": "Archetype 1 (Organic & Earthy) blended with Vibrant Play (Youthful)",
+    "core_principles": [
+      "Tactile & Appetizing: UI elements should feel 'soft' and touchable, using warm undertones rather than clinical cold greys.",
+      "Motion as Feedback: Emphasize state changes (adding to cart, voice listening, order tracking) with fluid, spring-based animations.",
+      "Contextual Density: Generous bento grids for food discovery; dense, high-utility tables for the Admin dashboard."
+    ]
+  },
+  "colors": {
+    "background": {
+      "default": "#FDFBF7",
+      "card": "#FFFFFF",
+      "elevated": "#F4F0EA",
+      "glass": "rgba(255, 255, 255, 0.75)"
+    },
+    "text": {
+      "primary": "#2A2421",
+      "secondary": "#5C534D",
+      "muted": "#8A817C",
+      "inverse": "#FFFFFF"
+    },
+    "brand": {
+      "primary": "#E25933",
+      "primary_hover": "#C94825",
+      "primary_light": "#FDECE8",
+      "secondary": "#F3A240"
+    },
+    "accents": {
+      "success": "#607F5C",
+      "success_light": "#EAF0EA",
+      "warning": "#EAB308",
+      "info": "#4A788C",
+      "voice_active": "#E25933"
+    },
+    "borders": {
+      "default": "#EBE4DD",
+      "focus": "#E25933"
+    }
+  },
+  "typography": {
+    "font_families": {
+      "heading": "'Cabinet Grotesk', sans-serif",
+      "body": "'Outfit', sans-serif",
+      "mono": "'JetBrains Mono', monospace"
+    },
+    "scales": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tighter font-black leading-none",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight font-extrabold leading-tight",
+      "h3": "text-xl sm:text-2xl font-bold tracking-tight",
+      "body_large": "text-lg leading-relaxed",
+      "body": "text-base leading-relaxed",
+      "body_small": "text-sm leading-normal",
+      "label": "text-xs font-bold uppercase tracking-[0.15em]"
+    }
+  },
+  "layout_and_spacing": {
+    "spacing_scale": "Use generous padding. p-6, p-8 for cards. p-12, p-20 for sections.",
+    "border_radius": "rounded-2xl and rounded-3xl for cards to match tactile food app feel. rounded-full for pills and action buttons.",
+    "grids": {
+      "marketing_discovery": "Bento Grid Mode A (Tetris) - Asymmetrical spans for featured dishes and food courts (col-span-8 for hero dish, col-span-4 for standard). gap-6 to gap-8.",
+      "admin_dashboard": "Control Room Grid Mode B - Dense, gap-4, precise metric widgets."
+    }
+  },
+  "surfaces_and_shadows": {
+    "cards": "Flat background (bg-white), 1px subtle border (border-[#EBE4DD]), no default shadow. On hover: translate-y-[-2px] and shadow-[0_12px_24px_-8px_rgba(42,36,33,0.1)].",
+    "glass_header": "backdrop-blur-xl bg-white/75 border-b border-[#EBE4DD]/50. Must include saturate-150 if possible.",
+    "voice_fab": "Drop-shadow heavy: shadow-[0_8px_32px_rgba(226,89,51,0.4)]. When active, add a pulsing ring (Tracing Beam logic via framer-motion)."
+  },
+  "components_strategy": {
+    "buttons": "Pill-shaped (rounded-full). Primary uses #E25933 text-white. Secondary uses #FDECE8 text-[#E25933]. Never use default generic outlines.",
+    "cart_sheet": "Use Shadcn Sheet. Must slide in smoothly. Cart items should stagger-animate in. Use simple Array data structure in React State/Context.",
+    "voice_input": "Floating Action Button (FAB) or prominent search bar icon. Visual feedback is critical: show expanding concentric circles or a waveform when Web Speech API is actively listening.",
+    "order_tracking": "Visual timeline. States: Preparing (Chef Hat) -> Ready (Bag) -> Delivered (Scooter). Use Shadcn Progress bar. Include the 3D illustration asset above the timeline for emotional delight.",
+    "admin_panel": "Use Shadcn Tables and standard Charts (Recharts). Stick to high contrast monochrome for data, with brand accents only for actions."
+  },
+  "animations": {
+    "library": "framer-motion",
+    "page_transitions": "initial={opacity: 0, y: 10} animate={opacity: 1, y: 0} transition={duration: 0.4, ease: 'easeOut'}",
+    "list_stagger": "transition={staggerChildren: 0.05}",
+    "hover_lift": "hover:-translate-y-1 transition-transform duration-200 ease-out"
+  },
+  "media": {
+    "hero_food_court": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/48283dd2-78bf-472d-bfdb-2aacf06157f5/images/b2f99f24cef324fd844abe47e818bd0512e316bc00bbffe3bdb29a1e17791573.png",
+      "description": "High-end editorial photograph of a modern college food court, warm natural sunlight",
+      "placement": "Landing page hero section background or prominent featured image"
+    },
+    "order_tracking_3d": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/48283dd2-78bf-472d-bfdb-2aacf06157f5/images/2d7b40267cfc1b0c9518b7a6be08eb8c57ac19ada7bb1f7d3bd6d13bff584e45.png",
+      "description": "3D isometric illustration of a stylized paper delivery bag with a receipt",
+      "placement": "Centerpiece of the Order Tracking/Queue screen"
+    },
+    "food_item_1": {
+      "url": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Top view of fast food spread with pizza, burgers, chips",
+      "placement": "Featured combo meal or popular items section"
+    },
+    "food_item_2": {
+      "url": "https://images.unsplash.com/photo-1643995529703-03178ae2584f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAxODF8MHwxfHNlYXJjaHwzfHxkZWxpY2lvdXMlMjBmYXN0JTIwZm9vZCUyMGJ1cmdlciUyMHBpenphfGVufDB8fHx8MTc3NTQ4OTkxMXww&ixlib=rb-4.1.0&q=85",
+      "description": "A slice of pizza on a plate with fries",
+      "placement": "Food court category thumbnail (e.g., Fast Food / Pizza)"
+    },
+    "campus_students": {
+      "url": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Students enjoying food on a sunny campus",
+      "placement": "About us, community section, or Subscription Plans hero"
+    }
+  },
+  "instructions_to_main_agent": [
+    "CRITICAL: Do NOT use standard gray neutral colors. Use the warm earthy hex codes provided (#FDFBF7, #2A2421).",
+    "Install and use 'lucide-react' for all icons.",
+    "Install 'framer-motion' for all state transitions, specifically the cart slide-in and voice active state.",
+    "For the Voice Command feature, utilize the browser native window.SpeechRecognition or window.webkitSpeechRecognition. Show a distinct visual state (using the accent voice_active color) when listening.",
+    "The Order Queue must visualize FIFO (First In, First Out). The UI should display the current stage clearly (Preparing -> Ready -> Delivered).",
+    "Implement 'data-testid' on ALL buttons, inputs, and interactive elements for testing.",
+    "Shadcn Components heavily encouraged for Sheet (Cart), Dialog, Progress (Tracking), but strip default Vercel-like aesthetics (sharp corners, pure greys) and replace with our rounded, warm styles."
+  ]
+}
