@@ -163,6 +163,7 @@ async def register(request: RegisterRequest, response: Response):
         "name": request.name,
         "role": "user",
         "subscription_plan": None,
+        "credits": 100,
         "created_at": datetime.now(timezone.utc)
     }
     result = await db.users.insert_one(user_doc)
@@ -174,7 +175,7 @@ async def register(request: RegisterRequest, response: Response):
     response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
     response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=False, samesite="lax", max_age=604800, path="/")
     
-    return {"id": user_id, "email": email, "name": request.name, "role": "user", "subscription_plan": None}
+    return {"id": user_id, "email": email, "name": request.name, "role": "user", "subscription_plan": None, "credits": 100}
 
 @api_router.post("/auth/login")
 async def login(request: LoginRequest, response: Response):
@@ -461,51 +462,80 @@ async def seed_admin(db):
             "name": "Admin",
             "role": "admin",
             "subscription_plan": None,
+            "credits": 9999,
             "created_at": datetime.now(timezone.utc)
         })
     elif not verify_password(admin_password, existing["password_hash"]):
-        await db.users.update_one({"email": admin_email}, {"$set": {"password_hash": hash_password(admin_password)}})
+        await db.users.update_one({" email": admin_email}, {"$set": {"password_hash": hash_password(admin_password)}})
 
 async def seed_food_data():
     courts_count = await db.food_courts.count_documents({})
     if courts_count == 0:
         food_courts = [
-            {"id": "fc1", "name": "Oven Express", "description": "Fresh bakery and fast food", "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_open": True},
-            {"id": "fc2", "name": "Kitchette", "description": "Multi-cuisine restaurant", "image": "https://static.prod-images.emergentagent.com/jobs/48283dd2-78bf-472d-bfdb-2aacf06157f5/images/b2f99f24cef324fd844abe47e818bd0512e316bc00bbffe3bdb29a1e17791573.png", "is_open": True},
-            {"id": "fc3", "name": "Hangouts", "description": "Casual dining and snacks", "image": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg", "is_open": True},
-            {"id": "fc4", "name": "Dominos", "description": "Pizza delivery at LPU", "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_open": True},
-            {"id": "fc5", "name": "Hungry Pandas", "description": "Chinese and Asian cuisine", "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_open": True},
-            {"id": "fc6", "name": "Amul Ice Creams", "description": "Ice creams and desserts", "image": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg", "is_open": True}
+            {"id": "fc1", "name": "Oven Express", "description": "Fresh bakery and fast food", "image": "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800", "is_open": True, "rating": 4.5},
+            {"id": "fc2", "name": "Kitchette", "description": "Multi-cuisine restaurant", "image": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800", "is_open": True, "rating": 4.7},
+            {"id": "fc3", "name": "Hangouts", "description": "Casual dining and snacks", "image": "https://images.unsplash.com/photo-1552566626-52f8b828add9?w=800", "is_open": True, "rating": 4.3},
+            {"id": "fc4", "name": "Dominos", "description": "Pizza delivery at LPU", "image": "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=800", "is_open": True, "rating": 4.6},
+            {"id": "fc5", "name": "Hungry Pandas", "description": "Chinese and Asian cuisine", "image": "https://images.unsplash.com/photo-1512058564366-18510be2db19?w=800", "is_open": True, "rating": 4.4},
+            {"id": "fc6", "name": "Amul Ice Creams", "description": "Ice creams and desserts", "image": "https://images.unsplash.com/photo-1563805042-7684c019e1cb?w=800", "is_open": True, "rating": 4.8},
+            {"id": "fc7", "name": "Subway", "description": "Fresh sandwiches and salads", "image": "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=800", "is_open": True, "rating": 4.5},
+            {"id": "fc8", "name": "KFC", "description": "Fried chicken specialists", "image": "https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?w=800", "is_open": True, "rating": 4.6},
+            {"id": "fc9", "name": "Cafe Coffee Day", "description": "Coffee and beverages", "image": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=800", "is_open": True, "rating": 4.2},
+            {"id": "fc10", "name": "Biryani House", "description": "Authentic biryani and Mughlai", "image": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=800", "is_open": True, "rating": 4.9}
         ]
         await db.food_courts.insert_many(food_courts)
     
     items_count = await db.menu_items.count_documents({})
     if items_count == 0:
         menu_items = [
-            {"id": "item1", "food_court_id": "fc1", "food_court_name": "Oven Express", "name": "Veg Puff", "description": "Crispy puff with potato filling", "category": "Bakery", "price": 30.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": True},
-            {"id": "item2", "food_court_id": "fc1", "food_court_name": "Oven Express", "name": "Chicken Roll", "description": "Spicy chicken wrap", "category": "Fast Food", "price": 80.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": False},
-            {"id": "item3", "food_court_id": "fc2", "food_court_name": "Kitchette", "name": "Paneer Tikka", "description": "Grilled paneer with spices", "category": "Indian", "price": 150.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": True},
-            {"id": "item4", "food_court_id": "fc2", "food_court_name": "Kitchette", "name": "Butter Chicken", "description": "Creamy chicken curry", "category": "Indian", "price": 200.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": False},
-            {"id": "item5", "food_court_id": "fc3", "food_court_name": "Hangouts", "name": "Veg Burger", "description": "Crispy veg patty burger", "category": "Burgers", "price": 70.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": True},
-            {"id": "item6", "food_court_id": "fc3", "food_court_name": "Hangouts", "name": "French Fries", "description": "Crispy golden fries", "category": "Snacks", "price": 50.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": True},
-            {"id": "item7", "food_court_id": "fc4", "food_court_name": "Dominos", "name": "Margherita Pizza", "description": "Classic cheese pizza", "category": "Pizza", "price": 250.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": True},
-            {"id": "item8", "food_court_id": "fc4", "food_court_name": "Dominos", "name": "Peppy Paneer Pizza", "description": "Paneer with capsicum", "category": "Pizza", "price": 300.0, "image": "https://images.unsplash.com/photo-1643995529703-03178ae2584f", "is_available": True, "veg": True},
-            {"id": "item9", "food_court_id": "fc5", "food_court_name": "Hungry Pandas", "name": "Veg Hakka Noodles", "description": "Stir-fried noodles", "category": "Chinese", "price": 120.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": True},
-            {"id": "item10", "food_court_id": "fc5", "food_court_name": "Hungry Pandas", "name": "Chicken Fried Rice", "description": "Fried rice with chicken", "category": "Chinese", "price": 140.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": False},
-            {"id": "item11", "food_court_id": "fc6", "food_court_name": "Amul Ice Creams", "name": "Vanilla Scoop", "description": "Classic vanilla ice cream", "category": "Desserts", "price": 40.0, "image": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg", "is_available": True, "veg": True},
-            {"id": "item12", "food_court_id": "fc6", "food_court_name": "Amul Ice Creams", "name": "Chocolate Sundae", "description": "Chocolate with toppings", "category": "Desserts", "price": 80.0, "image": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg", "is_available": True, "veg": True},
-            {"id": "item13", "food_court_id": "fc1", "food_court_name": "Oven Express", "name": "Garlic Bread", "description": "Toasted bread with garlic butter", "category": "Bakery", "price": 60.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": True},
-            {"id": "item14", "food_court_id": "fc3", "food_court_name": "Hangouts", "name": "Cold Coffee", "description": "Chilled coffee shake", "category": "Beverages", "price": 70.0, "image": "https://images.pexels.com/photos/12845981/pexels-photo-12845981.jpeg", "is_available": True, "veg": True},
-            {"id": "item15", "food_court_id": "fc2", "food_court_name": "Kitchette", "name": "Dal Makhani", "description": "Creamy black lentils", "category": "Indian", "price": 130.0, "image": "https://images.pexels.com/photos/4109136/pexels-photo-4109136.jpeg", "is_available": True, "veg": True}
+            {"id": "item1", "food_court_id": "fc1", "food_court_name": "Oven Express", "name": "Veg Puff", "description": "Crispy puff with spiced potato filling", "category": "Bakery", "price": 35.0, "image": "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "5 mins"},
+            {"id": "item2", "food_court_id": "fc1", "food_court_name": "Oven Express", "name": "Chicken Patty", "description": "Flaky pastry with juicy chicken", "category": "Bakery", "price": 60.0, "image": "https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "7 mins"},
+            {"id": "item3", "food_court_id": "fc1", "food_court_name": "Oven Express", "name": "Garlic Bread", "description": "Toasted bread with garlic butter", "category": "Bakery", "price": 80.0, "image": "https://images.unsplash.com/photo-1573140401552-3fab0b24306f?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "5 mins"},
+            
+            {"id": "item4", "food_court_id": "fc2", "food_court_name": "Kitchette", "name": "Paneer Tikka", "description": "Grilled cottage cheese with spices", "category": "Indian", "price": 180.0, "image": "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "15 mins"},
+            {"id": "item5", "food_court_id": "fc2", "food_court_name": "Kitchette", "name": "Butter Chicken", "description": "Creamy tomato-based chicken curry", "category": "Indian", "price": 220.0, "image": "https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "20 mins"},
+            {"id": "item6", "food_court_id": "fc2", "food_court_name": "Kitchette", "name": "Dal Makhani", "description": "Creamy black lentils cooked overnight", "category": "Indian", "price": 150.0, "image": "https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "10 mins"},
+            
+            {"id": "item7", "food_court_id": "fc3", "food_court_name": "Hangouts", "name": "Veg Burger", "description": "Crispy veg patty with fresh veggies", "category": "Burgers", "price": 90.0, "image": "https://images.unsplash.com/photo-1520072959219-c595dc870360?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "8 mins"},
+            {"id": "item8", "food_court_id": "fc3", "food_court_name": "Hangouts", "name": "Chicken Burger", "description": "Grilled chicken with cheese", "category": "Burgers", "price": 120.0, "image": "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "10 mins"},
+            {"id": "item9", "food_court_id": "fc3", "food_court_name": "Hangouts", "name": "French Fries", "description": "Crispy golden fries with seasoning", "category": "Snacks", "price": 70.0, "image": "https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "5 mins"},
+            
+            {"id": "item10", "food_court_id": "fc4", "food_court_name": "Dominos", "name": "Margherita Pizza", "description": "Classic cheese pizza with tomato sauce", "category": "Pizza", "price": 299.0, "image": "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "15 mins"},
+            {"id": "item11", "food_court_id": "fc4", "food_court_name": "Dominos", "name": "Peppy Paneer Pizza", "description": "Paneer, capsicum and red paprika", "category": "Pizza", "price": 349.0, "image": "https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "15 mins"},
+            {"id": "item12", "food_court_id": "fc4", "food_court_name": "Dominos", "name": "Chicken Dominator", "description": "Loaded with chicken chunks", "category": "Pizza", "price": 449.0, "image": "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "18 mins"},
+            
+            {"id": "item13", "food_court_id": "fc5", "food_court_name": "Hungry Pandas", "name": "Veg Hakka Noodles", "description": "Stir-fried noodles with vegetables", "category": "Chinese", "price": 140.0, "image": "https://images.unsplash.com/photo-1612929633738-8fe44f7ec841?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "12 mins"},
+            {"id": "item14", "food_court_id": "fc5", "food_court_name": "Hungry Pandas", "name": "Chicken Fried Rice", "description": "Fried rice with chicken and eggs", "category": "Chinese", "price": 160.0, "image": "https://images.unsplash.com/photo-1603133872878-684f208fb84b?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "15 mins"},
+            {"id": "item15", "food_court_id": "fc5", "food_court_name": "Hungry Pandas", "name": "Manchurian", "description": "Crispy vegetable balls in spicy sauce", "category": "Chinese", "price": 130.0, "image": "https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "10 mins"},
+            
+            {"id": "item16", "food_court_id": "fc6", "food_court_name": "Amul Ice Creams", "name": "Vanilla Scoop", "description": "Rich vanilla ice cream", "category": "Desserts", "price": 50.0, "image": "https://images.unsplash.com/photo-1563805042-7684c019e1cb?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "2 mins"},
+            {"id": "item17", "food_court_id": "fc6", "food_court_name": "Amul Ice Creams", "name": "Chocolate Sundae", "description": "Chocolate ice cream with toppings", "category": "Desserts", "price": 100.0, "image": "https://images.unsplash.com/photo-1567206563064-6f60f40a2b57?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "3 mins"},
+            {"id": "item18", "food_court_id": "fc6", "food_court_name": "Amul Ice Creams", "name": "Butterscotch", "description": "Creamy butterscotch flavor", "category": "Desserts", "price": 60.0, "image": "https://images.unsplash.com/photo-1501443762994-82bd5dace89a?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "2 mins"},
+            
+            {"id": "item19", "food_court_id": "fc7", "food_court_name": "Subway", "name": "Veggie Delite Sub", "description": "Fresh vegetables in whole wheat bread", "category": "Sandwiches", "price": 150.0, "image": "https://images.unsplash.com/photo-1553909489-cd47e0907980?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "5 mins"},
+            {"id": "item20", "food_court_id": "fc7", "food_court_name": "Subway", "name": "Chicken Teriyaki Sub", "description": "Grilled chicken with teriyaki sauce", "category": "Sandwiches", "price": 200.0, "image": "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "7 mins"},
+            
+            {"id": "item21", "food_court_id": "fc8", "food_court_name": "KFC", "name": "Chicken Zinger Burger", "description": "Crispy chicken fillet burger", "category": "Burgers", "price": 180.0, "image": "https://images.unsplash.com/photo-1606755962773-d324e0a13086?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "10 mins"},
+            {"id": "item22", "food_court_id": "fc8", "food_court_name": "KFC", "name": "Popcorn Chicken", "description": "Bite-sized crispy chicken", "category": "Snacks", "price": 130.0, "image": "https://images.unsplash.com/photo-1562967914-608f82629710?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "8 mins"},
+            {"id": "item23", "food_court_id": "fc8", "food_court_name": "KFC", "name": "Hot Wings", "description": "Spicy chicken wings", "category": "Snacks", "price": 160.0, "image": "https://images.unsplash.com/photo-1527477396000-e27163b481c2?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "12 mins"},
+            
+            {"id": "item24", "food_court_id": "fc9", "food_court_name": "Cafe Coffee Day", "name": "Cappuccino", "description": "Espresso with steamed milk foam", "category": "Beverages", "price": 90.0, "image": "https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "3 mins"},
+            {"id": "item25", "food_court_id": "fc9", "food_court_name": "Cafe Coffee Day", "name": "Cold Coffee", "description": "Chilled coffee shake with ice cream", "category": "Beverages", "price": 110.0, "image": "https://images.unsplash.com/photo-1517487881594-2787fef5ebf7?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "5 mins"},
+            {"id": "item26", "food_court_id": "fc9", "food_court_name": "Cafe Coffee Day", "name": "Chocolate Frappe", "description": "Blended chocolate coffee drink", "category": "Beverages", "price": 130.0, "image": "https://images.unsplash.com/photo-1461023058943-07fcbe16d735?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "5 mins"},
+            
+            {"id": "item27", "food_court_id": "fc10", "food_court_name": "Biryani House", "name": "Hyderabadi Chicken Biryani", "description": "Aromatic basmati rice with tender chicken", "category": "Biryani", "price": 220.0, "image": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "25 mins"},
+            {"id": "item28", "food_court_id": "fc10", "food_court_name": "Biryani House", "name": "Veg Dum Biryani", "description": "Layered rice with mixed vegetables", "category": "Biryani", "price": 180.0, "image": "https://images.unsplash.com/photo-1596796962081-cf7af67d6d90?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "20 mins"},
+            {"id": "item29", "food_court_id": "fc10", "food_court_name": "Biryani House", "name": "Mutton Biryani", "description": "Succulent mutton pieces with spiced rice", "category": "Biryani", "price": 280.0, "image": "https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": False, "prep_time": "30 mins"},
+            {"id": "item30", "food_court_id": "fc10", "food_court_name": "Biryani House", "name": "Raita", "description": "Yogurt with cucumber and spices", "category": "Sides", "price": 40.0, "image": "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=500", "prep_video": "https://www.youtube.com/embed/dQw4w9WgXcQ", "is_available": True, "veg": True, "prep_time": "2 mins"}
         ]
         await db.menu_items.insert_many(menu_items)
     
     plans_count = await db.subscription_plans.count_documents({})
     if plans_count == 0:
         plans = [
-            {"id": "plan1", "name": "Weekly Pass", "price": 199.0, "duration_days": 7, "benefits": ["10% discount on all orders", "Free delivery", "Priority support"]},
-            {"id": "plan2", "name": "Monthly Pass", "price": 699.0, "duration_days": 30, "benefits": ["15% discount on all orders", "Free delivery", "Priority support", "Early access to new items"]},
-            {"id": "plan3", "name": "Semester Pass", "price": 2499.0, "duration_days": 120, "benefits": ["20% discount on all orders", "Free delivery", "Priority support", "Early access to new items", "Exclusive offers"]}
+            {"id": "plan1", "name": "Weekly Pass", "price": 499.0, "duration_days": 7, "benefits": ["15% discount on all orders", "Free delivery on orders above ₹100", "Priority support", "Early access to new items"]},
+            {"id": "plan2", "name": "Monthly Pass", "price": 1499.0, "duration_days": 30, "benefits": ["20% discount on all orders", "Free delivery on all orders", "Priority support", "Early access to new items", "Exclusive monthly deals", "Birthday special offer"]},
+            {"id": "plan3", "name": "Semester Pass", "price": 4999.0, "duration_days": 120, "benefits": ["25% discount on all orders", "Free delivery on all orders", "Dedicated support line", "Early access to new items", "Exclusive monthly deals", "Birthday special offer", "Refer & earn rewards", "Special event invites"]}
         ]
         await db.subscription_plans.insert_many(plans)
 

@@ -1,12 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { motion } from 'framer-motion';
-import { Search, Filter } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Search, Play, X } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { useCart } from '../contexts/CartContext';
 import { toast } from 'sonner';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -17,6 +23,7 @@ export const Menu = () => {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
   const [loading, setLoading] = useState(true);
+  const [videoItem, setVideoItem] = useState(null);
   const { addToCart } = useCart();
 
   useEffect(() => {
@@ -57,6 +64,10 @@ export const Menu = () => {
   const handleAddToCart = (item) => {
     addToCart(item);
     toast.success(`${item.name} added to cart!`);
+  };
+
+  const handleWatchPreparation = (item) => {
+    setVideoItem(item);
   };
 
   return (
@@ -125,18 +136,32 @@ export const Menu = () => {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: index * 0.05 }}
-                className="bg-white rounded-3xl border border-[#EBE4DD] overflow-hidden hover:-translate-y-1 transition-transform duration-200"
+                className="bg-white rounded-3xl border border-[#EBE4DD] overflow-hidden hover:-translate-y-1 hover:shadow-xl transition-all duration-200 group"
                 data-testid={`menu-item-${item.id}`}
               >
                 <div className="aspect-square overflow-hidden relative">
                   <img
                     src={item.image}
                     alt={item.name}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                   />
                   {item.veg && (
                     <div className="absolute top-3 left-3 w-6 h-6 border-2 border-green-600 flex items-center justify-center bg-white rounded-sm">
                       <div className="w-3 h-3 rounded-full bg-green-600"></div>
+                    </div>
+                  )}
+                  {item.prep_video && (
+                    <button
+                      onClick={() => handleWatchPreparation(item)}
+                      className="absolute top-3 right-3 w-10 h-10 bg-white/90 hover:bg-white rounded-full flex items-center justify-center backdrop-blur-sm transition-all group/play"
+                      data-testid={`watch-prep-${item.id}`}
+                    >
+                      <Play className="w-5 h-5 text-[#E25933] group-hover/play:scale-110 transition-transform" />
+                    </button>
+                  )}
+                  {item.prep_time && (
+                    <div className="absolute bottom-3 left-3 px-3 py-1 bg-black/70 text-white text-xs font-semibold rounded-full backdrop-blur-sm">
+                      {item.prep_time}
                     </div>
                   )}
                 </div>
@@ -167,6 +192,51 @@ export const Menu = () => {
           </div>
         )}
       </div>
+
+      {/* Video Modal */}
+      <Dialog open={!!videoItem} onOpenChange={() => setVideoItem(null)}>
+        <DialogContent className="max-w-4xl bg-white">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-bold text-[#2A2421]">
+              How {videoItem?.name} is prepared
+            </DialogTitle>
+          </DialogHeader>
+          <div className="mt-4">
+            {videoItem?.prep_video && (
+              <div className="aspect-video">
+                <iframe
+                  width="100%"
+                  height="100%"
+                  src={videoItem.prep_video}
+                  title={`${videoItem.name} preparation`}
+                  frameBorder="0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="rounded-2xl"
+                ></iframe>
+              </div>
+            )}
+            <div className="mt-6 flex justify-between items-center">
+              <div>
+                <h4 className="font-bold text-[#2A2421]">{videoItem?.name}</h4>
+                <p className="text-sm text-[#8A817C]">{videoItem?.food_court_name}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-2xl font-black text-[#E25933]">₹{videoItem?.price}</p>
+                <Button
+                  onClick={() => {
+                    if (videoItem) handleAddToCart(videoItem);
+                    setVideoItem(null);
+                  }}
+                  className="mt-2 bg-[#E25933] hover:bg-[#C94825] text-white rounded-full px-6 font-bold"
+                >
+                  Add to Cart
+                </Button>
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
